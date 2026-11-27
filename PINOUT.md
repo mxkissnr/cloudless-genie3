@@ -1,83 +1,96 @@
-# Rituals Perfume Genie 3 – Pinout (Board SC-Rituals-v2.5, ESP32-C6-WROOM-1)
+# Rituals Perfume Genie 3 – hardware notes (board SC-Rituals-v2.5, ESP32-C6-WROOM-1)
 
-Rekonstruiert am 2026-11-27 aus einem Werks-Dump (4 MB, nicht im Repo)
-(SHA256 fc8133a1d4eebd8e7247fc010b57001aff007bc512db74a9b832573cecc1a137,
-App 7aa5cb8, ESP-IDF v5.4.1, ota_0 == ota_1).
+Reverse-engineered from a factory flash dump (4 MB, not part of this repo:
+SHA256 `fc8133a1d4eebd8e7247fc010b57001aff007bc512db74a9b832573cecc1a137`,
+app `7aa5cb8`, ESP-IDF v5.4.1, ota_0 == ota_1) and verified on a running device
+with ESPHome 2026.11.1.
 
-| GPIO | Funktion | Details aus Firmware |
+## Pinout
+
+| GPIO | Function | Details from the original firmware |
 |---|---|---|
-| 0 | I2C SDA | Port 0, 100 kHz, interne Pull-ups an |
-| 1 | I2C SCL | (pvizeli nennt das `fan_speed_unknown` PWM – falsch, ist SCL) |
-| 3 | LED blau | LEDC, invertiert (Common-Anode) |
+| 0 | I2C SDA | port 0, 100 kHz, internal pull-ups on |
+| 1 | I2C SCL | pvizeli/esphome-genie drives this as `fan_speed_unknown` PWM, which is wrong |
+| 3 | LED blue | LEDC, inverted (common anode) |
 | 4 | SPI MISO | RFID PN512 (U6), SPI2 |
 | 5 | SPI MOSI | |
 | 6 | SPI SCK | 5 MHz |
-| 10 | RFID NRSTPD (Reset) | Output, low 5 ms → high |
+| 10 | RFID NRSTPD (reset) | output, low for 5 ms, then high |
 | 11 | SPI CS RFID | |
-| 15 | ? | in Capa-/Button-Code `f(15, 0/1)` – evtl. Fehlerstatus, nicht verifiziert |
-| 17 | Taster hinten "BOOST" | ISR any-edge; kurz = Boost |
-| 18 | Lüfter PWM | LEDC Timer 1 / Kanal 3, 18 kHz, 10 Bit |
-| 20 | Lüfter-Tacho | ISR any-edge, zählt Flanken, meldet alle 50 → "Fan Works"/"Fan error" |
-| 21 | Taster "CONNECT" (SW1) | Input ohne Pull, any-edge; kurz = Provisioning, lang = WLAN-Reset |
-| 22 | LED grün | LEDC, invertiert |
-| 23 | LED rot | LEDC, invertiert |
+| 15 | unknown | called as `f(15, 0/1)` from the fill sensor and button code, maybe an error state; not verified |
+| 17 | rear button "BOOST" | ISR on any edge; short press = boost |
+| 18 | fan PWM | LEDC timer 1 / channel 3, 18 kHz, 10 bit |
+| 20 | fan tachometer | ISR on any edge, counts edges, reports every 50 ("Fan Works" / "Fan error") |
+| 21 | button "CONNECT" (SW1) | input without pull-up, any edge; short = provisioning, long = Wi-Fi reset |
+| 22 | LED green | LEDC, inverted |
+| 23 | LED red | LEDC, inverted |
 
-## Füllstandsensor (kapazitiv, I2C 0x33)
-- Lesen: `START, 0x66, 0x00, RESTART, 0x67, 4 Bytes (letztes NACK), STOP`
-  → Register 0x00, 32 Bit Big-Endian.
-- Original rechnet `capa = 7000 - raw`, Takt 250 ms.
-- Kalibrierung: bei neuer Kartusche und stabilen Werten min/max neu setzen ("fillList" in NVS).
+Flashing: boot mode with GPIO9 pulled to GND during power-up, UART0 on the module pins.
 
-## RFID (Kartuschen-ID / Duft)
-- NXP PN512 (MFRC522-kompatibel), SPI, Original nutzt MFRC522-Treiber.
-- Init schreibt u. a. TModeReg=0x80, TPrescaler=0xA9, TReload=0x03E8, TxASK=0x40, Mode=0x3D.
-- ESPHome: `rc522_spi` mit `cs_pin: GPIO11`, `reset_pin: GPIO10`.
+## Fill level sensor (capacitive, I2C address 0x33)
 
-## Füllstand-Kalibrierung (Original-FW)
-- Spannweite pro Duft aus Cloud-Tabelle `fillList`, im NVS `storage/list_N` (u64: low = Spannweite, high = Duft-Code).
-- Duft-Code = 4 Bytes aus dem Tag-Speicher (nicht UID). Default-Spannweite 205, Fallback ohne Liste 230.
-- Referenz voll wird bei neuer Kartusche gesetzt, sobald Werte stabil; Glättung 0.7/0.3; Prozent über 100/0.01.
+- Read: `START, 0x66, 0x00, RESTART, 0x67, 4 bytes (last one NACK), STOP`, i.e. register 0x00,
+  32 bit big-endian.
+- The original computes `capa = 7000 - raw` every 250 ms.
+- Raw value with a full cartridge: about 4750 ± 10.
 
-| N | Spannweite | Duft-Code |
-|---|---|---|
-| 0 | 250 | 0x044616f0 |
-| 1 | 220 | 0x04c61750 |
-| 2 | 195 | 0x053616b0 |
-| 3 | 205 | 0x04179750 |
-| 4 | 230 | 0x05370720 |
-| 5 | 195 | 0x048616d0 |
-| 6 | 205 | 0x06b61720 |
-| 7 | 230 | 0x0476f6a0 |
-| 8 | 230 | 0x04f72690 |
-| 9 | 185 | 0x0426c610 |
-| 10 | 220 | 0x05072650 |
-| 11 | 195 | 0x05377650 |
-| 12 | 205 | 0x0496d700 |
-| 13 | 200 | 0x05361760 |
-| 14 | 0 | 0x00013a0c |
-| 15 | 225 | 0x04a696e0 |
-| 16 | 195 | 0x06d65680 |
-| 17 | 210 | 0x056616e0 |
-| 18 | 245 | 0x0426c6f0 |
-| 19 | 230 | 0x04772650 |
-| 20 | 210 | 0x04772750 |
-| 21 | 170 | 0x04773750 |
-| 22 | 170 | 0x04774750 |
+## Fill level calibration (original firmware)
 
-## Erkenntnisse aus dem Betrieb (2026-11-27, ESPHome 2026.11.1)
-- RFID-Chip meldet VersionReg 0x82 = PN512. Liest erst mit ControlReg (0x0C) = 0x10 (Initiator), das ESPHome-rc522 nicht setzt.
-- Kartusche: 7-Byte-UID (NTAG), z. B. 04-8D-7D-2A-49-76-80.
-- Lüfter: Original-Duty = Stufe x 340 x 0.7 / 1023 -> 23 / 46 / 70 %. Gemessen: 25 % ~1150 rpm, 100 % ~5300 rpm, Stillstand-Rauschen 50-70.
-- ESPHome-LEDC: je 2 Kanäle teilen einen Timer -> alle LEDC-Ausgänge auf 18 kHz, sonst Lüfter auf 1 kHz (fiept, läuft nicht).
-- Füllstand-Rohwert mit voller Kartusche ~4750 +-10.
+- Span per scent from the cloud table `fillList`, stored in NVS as `storage/list_N`
+  (u64: low word = span, high word = scent code). Default span 205, fallback without a list 230.
+- The "full" reference is set when a new cartridge is inserted and the readings are stable;
+  smoothing 0.7 / 0.3.
 
-## Duftname und Intervall (aus Original-FW, 2026-11-27)
-- Tag (NTAG, 7-Byte-UID): Original liest Seiten 4 (Duft-Code), 6 und 8 (READ 0x30) und schreibt den Füllstand zurück (Seite 8, WRITE 0xA2).
-- Duft-Code = Seite-4-Bytes um 1 Nibble nach rechts = ASCII-Anfang des Namens: 0x06d65680 "meh" (Mehr),
-  0x053616b0 "Sak" (Sakura), 0x04179750 "Ayu" (Ayurveda), 0x048616d0 "Ham" (Hammam), 0x044616f0 "Dao" ...
-- Raumgröße: Cloud schickt `roomc: [an, aus]` (Sekunden); Lüfter-Task: an für `an` s, aus für `aus` s, Stufe 1-3 = Duty
-  Stufe x 340 x 0.7 / 1023. Die Sekundenwerte je Raumgröße stehen nicht in der FW (kamen aus der Cloud).
-- ESPHome-rc522 schaltet vor `on_tag` die Antenne ab -> für Tag-Speicher: Antenne an, WUPA, SELECT CL1/CL2 mit UID, READ.
-- Gemessen (Mehr, UID 04-8D-7D-2A-49-76-80), Seiten 4-11:
-  `6D 65 68 00 | 0E 60 00 00 | 00 00 00 64 | 00 00 00 00 | 00 00 00 1A | 00...` -> S4 "meh" (Code), S6 = 100 (Füllstand von Original-FW geschrieben), S5/S8 unklar.
-- Lesen in ESPHome läuft (on_tag-Lambda), Spannweite wird automatisch aus der Tabelle gesetzt.
+| N | Span | Scent code | Code as text |
+|---|---|---|---|
+| 0 | 250 | 0x044616f0 | Dao |
+| 1 | 220 | 0x04c61750 | Lau |
+| 2 | 195 | 0x053616b0 | Sak |
+| 3 | 205 | 0x04179750 | Ayu |
+| 4 | 230 | 0x05370720 | Spr |
+| 5 | 195 | 0x048616d0 | Ham |
+| 6 | 205 | 0x06b61720 | kar |
+| 7 | 230 | 0x0476f6a0 | Goj |
+| 8 | 230 | 0x04f72690 | Ori |
+| 9 | 185 | 0x0426c610 | Bla |
+| 10 | 220 | 0x05072650 | Pre |
+| 11 | 195 | 0x05377650 | Swe |
+| 12 | 205 | 0x0496d700 | Imp |
+| 13 | 200 | 0x05361760 | Sav |
+| 14 | 0 | 0x00013a0c | (invalid entry) |
+| 15 | 225 | 0x04a696e0 | Jin |
+| 16 | 195 | 0x06d65680 | meh |
+| 17 | 210 | 0x056616e0 | Van |
+| 18 | 245 | 0x0426c6f0 | Blo |
+| 19 | 230 | 0x04772650 | Gre |
+| 20 | 210 | 0x04772750 | Gru |
+| 21 | 170 | 0x04773750 | Gsu |
+| 22 | 170 | 0x04774750 | Gtu |
+
+## RFID (cartridge)
+
+- NXP PN512 (MFRC522 compatible) on SPI; VersionReg reads 0x82. The original uses an MFRC522 driver.
+- The PN512 only reads tags with ControlReg (0x0C) = 0x10 (initiator bit). ESPHome's `rc522`
+  does not set it (the bit is reserved on the MFRC522), so the firmware sets it via raw SPI.
+- Init also writes TModeReg=0x80, TPrescaler=0xA9, TReload=0x03E8, TxASK=0x40, Mode=0x3D.
+- Cartridge tag: NTAG with a 7-byte UID. The original reads pages 4, 6 and 8 (READ 0x30) and
+  writes the fill level back (WRITE 0xA2).
+- Scent code = page 4 bytes shifted right by one nibble; page 4 holds the start of the scent
+  name in ASCII, e.g. `meh` (The Ritual of Mehr), `Sak` (Sakura), `Ayu` (Ayurveda).
+- Example (The Ritual of Mehr), pages 4-11:
+  `6D 65 68 00 | 0E 60 00 00 | 00 00 00 64 | 00 00 00 00 | 00 00 00 1A | 00 ...`:
+  page 4 = `meh`, page 6 = 100 (fill level written by the original firmware), pages 5 and 8 unknown.
+- ESPHome's `rc522` turns the antenna off before `on_tag` fires, so reading tag memory needs:
+  antenna on, WUPA, SELECT cascade levels 1/2 with the known UID, READ.
+
+## Fan
+
+- Original duty per level: level × 340 × 0.7 / 1023 = 23 / 46 / 70 %.
+- Measured: 25 % ≈ 1150 rpm, 100 % ≈ 5300 rpm, noise while stopped 50-70 rpm.
+- ESPHome's LEDC shares one timer between two channels, so all LEDC outputs run at 18 kHz;
+  otherwise an LED pulls the fan to 1 kHz and it whines without spinning.
+
+## Room size and interval (original firmware)
+
+- The cloud sends `roomc: [on, off]` in seconds; the fan task runs `on` seconds at the
+  selected level and pauses `off` seconds. The values per room size are not in the firmware.

@@ -1,33 +1,95 @@
 # Rituals Perfume Genie 3 – ESPHome firmware
 
-Local-only ESPHome firmware for the Rituals Perfume Genie 3 (board SC-Rituals-v2.5, ESP32-C6). No cloud.
+Local ESPHome firmware for the Rituals Perfume Genie 3 (board SC-Rituals-v2.5, ESP32-C6). No cloud, no account, full control from Home Assistant.
 
-> Work in progress. Not affiliated with Rituals Cosmetics. Flashing replaces the original firmware; keep a full flash dump before you start.
+> Not affiliated with or endorsed by Rituals Cosmetics. Flashing replaces the original firmware and may void your warranty. Back up the original flash first (step 2 below), it is the only way back.
 
 ## Features
 
-- Fan with 4 speeds, interval mode (on/off cycle like the original firmware), boost, auto-off
-- Room size presets for the interval timing
-- Fill level in % from the capacitive sensor, calibrated per scent
-- Scent name read from the cartridge's NFC tag; fill level written back to the tag like the original firmware
-- Fan speed (tachometer) and a stalled-fan alarm
-- Runtime per cartridge
-- Status LED and Bluetooth proxy can be switched off
-- Wi-Fi setup via Improv (BLE, confirmed with the rear button, or USB serial)
+| Feature | Entities |
+|---|---|
+| Fan with 4 speeds and auto-off | `Perfume Genie Fan`, `Fan Auto-Off Delay` |
+| Interval mode like the original firmware (fan on X s, off Y s) | `Interval Mode`, `Interval On Time`, `Interval Off Time`, `Intensity` (1-3) |
+| Room size presets for the interval timing | `Room Size` (15 / 30 / 60 / 100 m²) |
+| Boost: full speed for a while, then back to the interval | `Boost`, `Boost Duration`, rear button in interval mode |
+| Fill level in percent, calibrated per scent | `Fill Level`, `Fill Span`, `Cartridge Replaced`, `Fill Level Raw` |
+| Scent name read from the cartridge's NFC tag | `Scent`, `Cartridge`, `Cartridge Data` |
+| Fan speed and stalled-fan alarm | `Fan Speed`, `Fan Stalled` |
+| Fan runtime of the current cartridge | `Cartridge Runtime` |
+| Status LED (white boot, blue idle, green fan on, red no Wi-Fi), can be switched off | `Status LED` |
+| Bluetooth proxy for Home Assistant, can be switched off | `Bluetooth Proxy` |
+| CONNECT button exposed for automations | `Connect Button` |
+
+The fill level is written back to the cartridge every hour like the original firmware does, and re-inserting the same cartridge keeps its level.
+
+## What you need
+
+- A USB-to-UART adapter with 3.3 V logic
+- Jumper wires or test clips
+- A Torx/Phillips screwdriver to open the base
+- ESPHome (the Home Assistant ESPHome Device Builder app works)
+- [esptool](https://docs.espressif.com/projects/esptool/) for the backup
+
+## Installation
+
+### 1. Open the device and connect the adapter
+
+Open the base and locate the ESP32-C6-WROOM-1 module (see [PINOUT.md](PINOUT.md)). Connect:
+
+| Adapter | Genie 3 | Purpose |
+|---|---|---|
+| 3.3 V | 3V3 | power |
+| GND | GND | ground |
+| TX | RX (U0RXD) | data |
+| RX | TX (U0TXD) | data |
+| – | GPIO9 → GND | boot mode, hold during power-up |
+
+Hold GPIO9 to GND while you power the device up, then release it. The module is now in download mode.
+
+### 2. Back up the original firmware
+
+```bash
+esptool --chip esp32c6 read-flash 0 0x400000 genie3-factory-4MB.bin
+```
+
+Keep this file safe and private: it contains the vendor firmware and your Wi-Fi credentials. To restore later: `esptool --chip esp32c6 write-flash 0 genie3-factory-4MB.bin`.
+
+### 3. Prepare your secrets
+
+Copy `secrets.example.yaml` to your ESPHome `secrets.yaml` and fill in your own values:
+
+```bash
+openssl rand -base64 32   # genie_api_key
+openssl rand -hex 16      # genie_ota_password
+```
+
+### 4. Flash
+
+Add `perfume-genie3.yaml` as a device in ESPHome and install it via USB (or `esphome run perfume-genie3.yaml`). Later updates go over Wi-Fi.
+
+### 5. Wi-Fi setup with Improv
+
+Power the Genie normally. Then either:
+
+- **Phone (Bluetooth):** open the Home Assistant companion app or [improv-wifi.com](https://www.improv-wifi.com/), select the Genie, **press the rear button** to authorize, and enter your Wi-Fi details. Without the button press the device refuses new credentials.
+- **USB:** use ESP Web Tools / the ESPHome installer in the browser.
+
+If the device has no Wi-Fi for 2 minutes, Bluetooth turns on by itself, so Improv works even with `Bluetooth Proxy` switched off.
+
+### 6. Add it to Home Assistant
+
+Home Assistant discovers the device. Enter the `genie_api_key` from your secrets when asked.
+
+## Updating
+
+Change or pull the config, then install it from ESPHome over Wi-Fi. The firmware never downloads updates from the internet by itself.
 
 ## Hardware notes
 
-See [PINOUT.md](PINOUT.md) for the pinout and protocol details reverse-engineered from the original firmware (German for now).
-
-## Usage
-
-1. Add `genie_ota_password` to your ESPHome `secrets.yaml`.
-2. Use `perfume-genie3.yaml` as the device config in ESPHome and install it.
-
-A full flashing and setup guide will follow.
+[PINOUT.md](PINOUT.md) has the pinout, the fill sensor and NFC protocols and the scent table, reverse-engineered from the original firmware.
 
 ## Credits and license
 
-Based on [pvizeli/esphome-genie](https://github.com/pvizeli/esphome-genie) (Apache License 2.0). Changes: see the header of `perfume-genie3.yaml` and the commit history.
+Based on [pvizeli/esphome-genie](https://github.com/pvizeli/esphome-genie) (Apache License 2.0), including its Genie 3 flashing notes. Changes: see the header of `perfume-genie3.yaml` and the commit history.
 
 Licensed under the Apache License 2.0, see [LICENSE](LICENSE).
