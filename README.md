@@ -16,7 +16,7 @@ Local ESPHome firmware for the Rituals Perfume Genie 3 (board SC-Rituals-v2.5, E
 | Scent name read from the cartridge's NFC tag | `Scent`, `Cartridge`, `Cartridge Data` |
 | Fan speed and stalled-fan alarm | `Fan Speed`, `Fan Stalled` |
 | Fan runtime of the current cartridge | `Cartridge Runtime` |
-| Status LED (white boot, blue idle, green fan on, red no Wi-Fi), can be switched off | `Status LED` |
+| Status LED (white boot, blue idle, green fan on, red no Wi-Fi, changing colours during a firmware update), can be switched off | `Status LED` |
 | Bluetooth proxy for Home Assistant, can be switched off | `Bluetooth Proxy` |
 | CONNECT button exposed for automations | `Connect Button` |
 

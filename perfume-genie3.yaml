@@ -54,6 +54,25 @@ ota:
   - platform: esphome
     id: ota_esphome
     password: !secret genie_ota_password   # add to your ESPHome secrets.yaml
+    # LED cycles through colours while an update runs. The main loop is blocked during
+    # the upload, so the outputs are written directly instead of using light effects.
+    on_progress:
+      - lambda: |-
+          if (!id(led_enable).state) return;
+          static const float c[6][3] = {{1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0, 1, 1}, {0, 0, 1}, {1, 0, 1}};
+          static uint8_t i = 0;
+          i = (i + 1) % 6;
+          id(red_output).set_level(c[i][0]);
+          id(green_output).set_level(c[i][1]);
+          id(blue_output).set_level(c[i][2]);
+    on_error:
+      - if:
+          condition:
+            fan.is_on: fan_toggle
+          then:
+            - script.execute: { id: led_show, r: 0, g: 1, b: 0 }
+          else:
+            - script.execute: { id: led_show, r: 0, g: 0, b: 1 }
 
 # Wi-Fi credentials are set via Improv (BLE or serial) and stored in NVS
 wifi:

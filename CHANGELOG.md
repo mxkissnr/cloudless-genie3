@@ -11,6 +11,7 @@ First version of the firmware.
 - Scent name read from the cartridge; the fill level is written back to the cartridge.
 - Fan speed, stalled-fan alarm and runtime per cartridge.
 - Status LED and Bluetooth proxy can be switched off; Bluetooth turns on by itself without Wi-Fi so setup via phone keeps working.
+- The status LED changes colour about once per second while a firmware update runs.
 
 **Security**
 - Home Assistant creates the API encryption key when you add the device; a device without a key accepts one only during the first 15 minutes after boot.
