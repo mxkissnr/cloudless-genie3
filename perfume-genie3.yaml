@@ -1,16 +1,17 @@
-# Rituals Perfume Genie 3 (SC-Rituals-v2.5, ESP32-C6) – eigene Config
-# Basis: pvizeli/esphome-genie (genie-3.yml + common.yml), lokal statt github://-Package.
-# Pinout: PINOUT.md (aus Werks-Dump rekonstruiert).
+# Rituals Perfume Genie 3 (board SC-Rituals-v2.5, ESP32-C6) - ESPHome firmware
+# Based on pvizeli/esphome-genie (genie-3.yml + common.yml), Apache-2.0.
+# Hardware details: PINOUT.md (reverse-engineered from the original firmware).
 #
-# Unterschiede zu pvizeli:
-# - kein update: http_request / ota: http_request (Firmware nur noch aus dieser Datei)
-# - GPIO1 ist I2C SCL, nicht "fan_speed_unknown"-PWM
-# - neu: Füllstand-Rohwert (I2C 0x33), Kartuschen-UID (PN512/RC522 SPI),
-#        Lüfter-Drehzahl (Tacho GPIO20), CONNECT-Taster (GPIO21)
-# - wie Original-FW: Duftname vom Tag, Spannweite je Duft, Intervall-Takt, Boost,
-#   Füllstand zurück auf den Tag (Seite 6)
-# - zusätzlich: Laufzeit je Kartusche, Status-LED abschaltbar, Bluetooth abschaltbar
-# Entity-Namen von pvizeli beibehalten, damit die HA-Entities erhalten bleiben.
+# Changes compared to pvizeli/esphome-genie:
+# - no update/ota via http_request; firmware comes only from this file
+# - GPIO1 is I2C SCL, not a "fan_speed_unknown" PWM output
+# - new: fill level (I2C 0x33), cartridge UID (PN512/RC522 via SPI),
+#        fan tachometer (GPIO20), CONNECT button (GPIO21)
+# - like the original firmware: scent name from the NFC tag, fill span per scent,
+#   interval cycle, boost, fill level written back to the tag (page 6)
+# - extra: runtime per cartridge, status LED and Bluetooth can be switched off
+# - static API encryption key from secrets.yaml
+# Entity names follow pvizeli so existing Home Assistant entities are kept.
 
 substitutions:
   name: perfume-genie3
@@ -42,19 +43,17 @@ logger:
 improv_serial:
 
 api:
-  encryption:   # Schlüssel setzt Home Assistant (wie bisher)
-
-# Ohne Schlüssel nimmt das Gerät nur 15 min nach dem Boot einen neuen API-Schlüssel an
-# (der Schlüssel autorisiert auch OTA). Danach erst nach Neustart wieder.
-provisioning:
-  timeout: 15min
+  encryption:
+    # static key: the device never accepts a key from the network
+    # (create one with: openssl rand -base64 32)
+    key: !secret genie_api_key
 
 ota:
   - platform: esphome
     id: ota_esphome
-    password: !secret genie_ota_password   # in ESPHome-secrets.yaml anlegen
+    password: !secret genie_ota_password   # add to your ESPHome secrets.yaml
 
-# WLAN-Zugangsdaten kommen wie bisher aus Improv (im NVS gespeichert)
+# Wi-Fi credentials are set via Improv (BLE or serial) and stored in NVS
 wifi:
   on_connect:
     - script.execute: { id: led_show, r: 0, g: 0, b: 1 }
@@ -64,7 +63,7 @@ wifi:
 improv_ble:
   authorizer: genie_button
 
-# Bluetooth (Improv-Einrichtung + BLE-Proxy) per Schalter "Bluetooth Proxy" abschaltbar
+# Bluetooth (Improv setup + BLE proxy) can be switched off with "Bluetooth Proxy"
 esp32_ble:
   id: ble
 
@@ -83,19 +82,19 @@ i2c:
   frequency: 100kHz
   scan: true
 
-spi:                      # GPIO4/5 sind Strapping-Pins, so auch in der Original-FW
+spi:                      # GPIO4/5 are strapping pins, the original firmware uses them the same way
   clk_pin: GPIO6
   mosi_pin: GPIO5
   miso_pin: GPIO4
 
-# ---------------------------------------------------------------- Ausgänge
-# ESPHome-LEDC teilt je 2 Kanäle einen Timer (timer = channel / 2): alle Ausgänge auf
-# dieselbe Frequenz, sonst zieht die LED den Lüfter auf 1 kHz (fiept, läuft nicht an).
+# ---------------------------------------------------------------- Outputs
+# ESPHome's LEDC shares one timer between two channels (timer = channel / 2): keep all
+# outputs on the same frequency, or an LED pulls the fan to 1 kHz (whines, does not spin).
 output:
   - platform: ledc
     id: fan_speed
     pin: GPIO18
-    frequency: 18kHz        # wie Original-Firmware
+    frequency: 18kHz        # same as the original firmware
   - platform: ledc
     id: red_output
     pin: GPIO23
@@ -121,10 +120,10 @@ light:
     blue: blue_output
     internal: true
 
-# ---------------------------------------------------------------- Füllstand-Kalibrierung
-# Wie Original-FW: Referenz "voll" wird bei neuer Kartusche gesetzt, sobald die
-# Messwerte stabil sind; Füllstand = 100 % minus Abweichung / Spannweite.
-# Original nimmt die Spannweite pro Duft aus einer Cloud-Tabelle (170-250, Fallback 230).
+# ---------------------------------------------------------------- Fill level calibration
+# Like the original firmware: the "full" reference is taken when a new cartridge is
+# inserted and readings are stable; level = 100 % minus deviation / span.
+# The span per scent comes from the original firmware's table (170-250, fallback 230).
 globals:
   - id: fill_full_ref
     type: float
@@ -134,13 +133,13 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
-  # Hash der zuletzt gesehenen Kartuschen-UID: Wiedereinsetzen derselben Kartusche
-  # kalibriert nicht neu (sonst stünde eine halbleere Kartusche wieder auf 100 %)
+  # hash of the last cartridge UID: re-inserting the same cartridge does not
+  # recalibrate (a half-empty cartridge would otherwise jump back to 100 %)
   - id: last_uid_hash
     type: uint32_t
     restore_value: true
     initial_value: '0'
-  # Lüfter-Laufzeit der aktuellen Kartusche in Minuten
+  # fan runtime of the current cartridge in minutes
   - id: runtime_min
     type: uint32_t
     restore_value: true
@@ -149,14 +148,14 @@ globals:
     type: uint8_t
     restore_value: false
     initial_value: '0'
-  # zuletzt auf den Tag geschriebener Füllstand (Seite 6), -1 = unbekannt
+  # fill level last written to the tag (page 6), -1 = unknown
   - id: last_written_level
     type: int
     restore_value: false
     initial_value: '-1'
 
 script:
-  # nach Kartuschenwechsel 60 s warten (Werte stabilisieren), dann Referenz setzen
+  # after a cartridge change wait 60 s for stable readings, then set the reference
   - id: calibrate_full
     mode: restart
     then:
@@ -169,9 +168,9 @@ script:
             - lambda: |-
                 id(fill_full_ref) = id(fill_raw).state;
                 id(pending_calibration) = false;
-                ESP_LOGI("genie", "Neue Referenz voll: %.0f", id(fill_full_ref));
-  # Original: Lüfter zyklisch [an]s an / [aus]s aus (Cloud-Wert "roomc" je Raumgröße),
-  # Stufe 1-3 = 23/46/70 % Duty. Hier: Stufe 1-3 von 4 (25/50/75 %).
+                ESP_LOGI("genie", "New full reference: %.0f", id(fill_full_ref));
+  # Original: fan cycles [on] s on / [off] s off (cloud value "roomc" per room size),
+  # level 1-3 = 23/46/70 % duty. Here: speed 1-3 of 4 (25/50/75 %).
   - id: interval_cycle
     mode: restart
     then:
@@ -185,8 +184,8 @@ script:
             - delay: !lambda 'return (uint32_t) id(on_time).state * 1000;'
             - fan.turn_off: fan_toggle
             - delay: !lambda 'return (uint32_t) id(off_time).state * 1000;'
-  # NFC-Zugriff per Raw-SPI (PN512): Tag wecken (WUPA), per UID selektieren, dann
-  # write_level < 0: Seiten 4-11 lesen (Duftname, Spannweite); sonst Füllstand schreiben.
+  # NFC access via raw SPI (PN512): wake the tag (WUPA), select it by UID, then
+  # write_level < 0: read pages 4-11 (scent name, span); otherwise write the fill level.
   - id: tag_access
     mode: single
     parameters:
@@ -207,7 +206,7 @@ script:
               id(pn512_raw).disable();
               return v;
             };
-            auto crc = [](uint8_t *d, size_t n) {  // CRC_A (ISO 14443-3), hängt 2 Byte an
+            auto crc = [](uint8_t *d, size_t n) {  // CRC_A (ISO 14443-3), appends 2 bytes
               uint16_t c = 0x6363;
               for (size_t i = 0; i < n; i++) {
                 uint8_t b = d[i] ^ (uint8_t) (c & 0xFF);
@@ -219,8 +218,8 @@ script:
             };
             auto txrx = [&](const uint8_t *tx, uint8_t n, uint8_t bits, uint8_t *rx, uint8_t max) -> int {
               wr(0x01, 0x00);  // CommandReg: Idle
-              wr(0x04, 0x7F);  // ComIrqReg: alle löschen
-              wr(0x0A, 0x80);  // FIFOLevelReg: leeren
+              wr(0x04, 0x7F);  // ComIrqReg: clear all
+              wr(0x0A, 0x80);  // FIFOLevelReg: flush
               for (uint8_t i = 0; i < n; i++) wr(0x09, tx[i]);
               wr(0x0D, bits);         // BitFramingReg: TxLastBits
               wr(0x01, 0x0C);         // Transceive
@@ -229,7 +228,7 @@ script:
               uint8_t irq = 0;
               while (millis() - t0 < 40) {
                 irq = rd(0x04);
-                if (irq & 0x21) break;  // RxIRq oder TimerIRq
+                if (irq & 0x21) break;  // RxIRq or TimerIRq
               }
               wr(0x0D, 0x00);
               if (!(irq & 0x20) || (rd(0x06) & 0x13)) return -1;
@@ -250,7 +249,7 @@ script:
             for (size_t i = 0; i + 1 < uid.size() && ul < 10; i += 3)
               ub[ul++] = (uint8_t) strtol(uid.substr(i, 2).c_str(), nullptr, 16);
 
-            wr(0x14, rd(0x14) | 0x03);  // Antenne an
+            wr(0x14, rd(0x14) | 0x03);  // antenna on
             delay(5);
             uint8_t buf[20];
             uint8_t wupa = 0x52;
@@ -264,14 +263,14 @@ script:
               ok = false;
             }
             if (ok && write_level >= 0) {
-              // NTAG WRITE (0xA2) Seite 6 = Füllstand, Format wie Original: 00 00 00 <Prozent>
+              // NTAG WRITE (0xA2) page 6 = fill level, same format as the original: 00 00 00 <percent>
               uint8_t w[8] = {0xA2, 6, 0, 0, 0, (uint8_t) write_level};
               crc(w, 6);
               uint8_t ack[1];
               ok = txrx(w, 8, 0, ack, 1) >= 1 && (ack[0] & 0x0F) == 0x0A;
               wr(0x14, rd(0x14) & ~0x03);
               if (ok) id(last_written_level) = write_level;
-              ESP_LOGI("genie", "Füllstand %d %% auf Tag geschrieben: %s", write_level, ok ? "ok" : "Fehler");
+              ESP_LOGI("genie", "Fill level %d %% written to tag: %s", write_level, ok ? "ok" : "failed");
               return;
             }
             uint8_t data[32] = {0};
@@ -281,22 +280,22 @@ script:
               ok = txrx(r, 4, 0, buf, 18) == 18;
               if (ok) memcpy(data + blk * 16, buf, 16);
             }
-            wr(0x14, rd(0x14) & ~0x03);  // Antenne aus (wie rc522)
+            wr(0x14, rd(0x14) & ~0x03);  // antenna off (like rc522)
 
             if (!ok) {
-              ESP_LOGW("genie", "Tag-Speicher nicht lesbar");
+              ESP_LOGW("genie", "Tag memory not readable");
               id(scent_name).publish_state("unknown");
               return;
             }
-            id(last_written_level) = data[11];  // Seite 6, Byte 3: gespeicherter Füllstand
+            id(last_written_level) = data[11];  // page 6, byte 3: stored fill level
             char hex[3 * 32 + 1];
             for (int i = 0; i < 32; i++) snprintf(hex + 3 * i, 4, "%02X ", data[i]);
             id(cartridge_data).publish_state(std::string(hex, 3 * 32 - 1));
 
-            // Name: druckbare ASCII-Zeichen ab Seite 4
+            // name: printable ASCII characters from page 4
             std::string name;
             for (int i = 0; i < 32 && data[i] >= 0x20 && data[i] < 0x7F; i++) name += (char) data[i];
-            // Kürzel -> voller Name (nur sicher zugeordnete; Rest bleibt als Kürzel)
+            // code -> full name (only confirmed ones; others stay as code)
             static const char *const names[][2] = {
               {"Dao", "The Ritual of Dao"},     {"Sak", "The Ritual of Sakura"},
               {"Ayu", "The Ritual of Ayurveda"}, {"Ham", "The Ritual of Hammam"},
@@ -310,7 +309,7 @@ script:
             }
             id(scent_name).publish_state(name.empty() ? std::string("unknown") : name);
 
-            // Duft-Code wie Original (Seite 4 um ein Nibble verschoben) -> Spannweite
+            // scent code like the original (page 4 shifted by one nibble) -> span
             uint32_t code = ((uint32_t) data[0] << 20) | ((uint32_t) data[1] << 12) |
                             ((uint32_t) data[2] << 4) | (data[3] >> 4);
             static const uint32_t spans[][2] = {
@@ -323,7 +322,7 @@ script:
             for (auto &e : spans) {
               if (e[0] == code) {
                 id(fill_span).make_call().set_value(e[1]).perform();
-                ESP_LOGI("genie", "Duft-Code 0x%08lX -> Spannweite %lu", (unsigned long) code, (unsigned long) e[1]);
+                ESP_LOGI("genie", "Scent code 0x%08lX -> span %lu", (unsigned long) code, (unsigned long) e[1]);
               }
             }
   - id: boost
@@ -386,7 +385,7 @@ button:
     on_press:
       - script.execute: boost
 
-# ---------------------------------------------------------------- Lüfter
+# ---------------------------------------------------------------- Fan
 number:
   - platform: template
     name: "Fill Span"
@@ -466,7 +465,7 @@ select:
     restore_value: true
     options: ["15 m²", "30 m²", "60 m²", "100 m²"]
     initial_option: "30 m²"
-    # setzt An-/Aus-Zeit des Intervalls; eigene Werte (Original bekam sie aus der Cloud)
+    # sets the interval on/off times; own values (the original got them from the cloud)
     set_action:
       - lambda: |-
           static const int t[4][2] = {{20, 160}, {30, 120}, {45, 90}, {60, 60}};
@@ -495,8 +494,8 @@ switch:
 
   - platform: template
     id: ble_enable
-    # schaltet den ganzen Bluetooth-Stack (BLE-Proxy + Improv-BLE); ohne WLAN geht er
-    # nach 2 min trotzdem an, damit die Einrichtung per Handy möglich bleibt
+    # switches the whole Bluetooth stack (BLE proxy + Improv BLE); without Wi-Fi it
+    # turns on after 2 min anyway so setup via phone stays possible
     name: "Bluetooth Proxy"
     icon: mdi:bluetooth
     entity_category: config
@@ -534,7 +533,7 @@ fan:
 
 # ---------------------------------------------------------------- Sensoren
 sensor:
-  # Lüfter-Tacho, 2 Impulse pro Umdrehung (Standard bei 4-Pin-Lüftern)
+  # fan tachometer, 2 pulses per revolution (standard for 4-pin fans)
   - platform: pulse_counter
     id: fan_rpm
     name: "Fan Speed"
@@ -549,8 +548,7 @@ sensor:
     filters:
       - multiply: 0.5
 
-  # Kapazitiver Füllstand: Register 0x00, 4 Byte Big-Endian, Original rechnet 7000 - raw.
-  # Erst Rohwert beobachten (leere/volle Kartusche), dann Prozent-Umrechnung ergänzen.
+  # capacitive fill sensor: register 0x00, 4 bytes big-endian; the original computes 7000 - raw
   - platform: template
     id: fill_raw
     name: "Fill Level Raw"
@@ -588,7 +586,7 @@ sensor:
       return std::max(0.0f, std::min(100.0f, pct));
     filters:
       - exponential_moving_average:
-          alpha: 0.3        # Original glättet mit 0.7/0.3
+          alpha: 0.3        # the original smooths with 0.7/0.3
           send_every: 12    # ca. jede Minute
 
   - platform: template
@@ -607,9 +605,9 @@ sensor:
     entity_category: diagnostic
     update_interval: 60s
 
-# ---------------------------------------------------------------- RFID (Kartusche)
-# PN512 statt MFRC522: braucht ControlReg (0x0C) Bit4 = Initiator, sonst kein Lesen.
-# ESPHome-rc522 setzt das nicht (beim MFRC522 reserviert) -> per Raw-SPI wie Original-FW.
+# ---------------------------------------------------------------- RFID (cartridge)
+# PN512 instead of MFRC522: needs ControlReg (0x0C) bit 4 = initiator, or it reads nothing.
+# ESPHome's rc522 does not set it (reserved on the MFRC522) -> raw SPI like the original.
 spi_device:
   id: pn512_raw
   cs_pin:
@@ -626,15 +624,15 @@ rc522_spi:
   update_interval: 5s
   on_tag:
     then:
-      # Original-FW liest Seiten 4 (Duft-Code), 6 und 8. ESPHome-rc522 schaltet vor
-      # diesem Trigger die Antenne ab -> tag_access weckt den Tag neu.
+      # The original firmware reads pages 4 (scent code), 6 and 8. ESPHome's rc522 turns the
+      # antenna off before this trigger -> tag_access wakes the tag again.
       - script.execute:
           id: tag_access
           uid: !lambda 'return x;'
           write_level: -1
       - if:
           condition:
-            # andere Kartusche als zuletzt (auch über Herausnehmen/Neustart hinweg)
+            # different cartridge than last time (also across removal/reboot)
             lambda: |-
               uint32_t h = 2166136261u;
               for (char c : x) h = (h ^ (uint8_t) c) * 16777619u;
@@ -654,9 +652,8 @@ rc522_spi:
           state: "none"
 
 interval:
-  # Improv-BLE braucht Bluetooth: ohne WLAN (> 2 min) Bluetooth automatisch an, damit
-  # die Einrichtung per Handy immer geht, auch wenn "Bluetooth Proxy" aus ist.
-  # Mit WLAN zurück gilt wieder der Schalter.
+  # Improv BLE needs Bluetooth: without Wi-Fi (> 2 min) Bluetooth turns on so setup via
+  # phone always works, even with "Bluetooth Proxy" off. Once Wi-Fi is back, the switch applies.
   - interval: 1min
     then:
       - if:
@@ -690,7 +687,7 @@ interval:
           then:
             - lambda: 'id(runtime_min) += 1;'
 
-  # stündlich Füllstand auf den Tag schreiben (wie Original), nur bei Änderung
+  # write the fill level to the tag hourly (like the original), only when it changed
   - interval: 60min
     startup_delay: 10min
     then:
@@ -705,7 +702,7 @@ interval:
                 uid: !lambda 'return id(cartridge_uid).state;'
                 write_level: !lambda 'return (int) roundf(id(fill_level).state);'
 
-  # alle 30 s: Initiator-Bit setzen (idempotent) und Chip-Status melden
+  # every 30 s: set the initiator bit (idempotent) and report chip status
   - interval: 30s
     startup_delay: 5s
     then:
@@ -749,13 +746,13 @@ text_sensor:
     name: "Cartridge"
     icon: mdi:spray-bottle
 
-# ---------------------------------------------------------------- Taster / Status
+# ---------------------------------------------------------------- Buttons / status
 binary_sensor:
   - platform: status
     name: "Wifi Status"
     icon: "mdi:wifi"
 
-  # Taster hinten (BOOST): im Intervall-Modus Boost wie Original, sonst Lüfter an/aus
+  # rear button (BOOST): boost in interval mode like the original, otherwise fan on/off
   - platform: gpio
     id: genie_button
     name: Genie button
@@ -777,7 +774,7 @@ binary_sensor:
             else:
               - fan.toggle: fan_toggle
 
-  # Taster CONNECT (SW1), in HA nutzbar (z. B. für Automationen)
+  # CONNECT button (SW1), exposed to Home Assistant (e.g. for automations)
   - platform: gpio
     id: connect_button
     name: "Connect Button"
@@ -791,12 +788,12 @@ binary_sensor:
     filters:
       - delayed_on: 20ms
 
-  # Lüfter läuft laut Ansteuerung, dreht aber nicht
+  # fan is on but does not spin
   - platform: template
     name: "Fan Stalled"
     device_class: problem
     entity_category: diagnostic
     lambda: |-
-      return id(fan_toggle).state && !std::isnan(id(fan_rpm).state) && id(fan_rpm).state < 300;   // gemessen: steht ~50-70, 25 % ~1150, 100 % ~5300
+      return id(fan_toggle).state && !std::isnan(id(fan_rpm).state) && id(fan_rpm).state < 300;   // measured: stopped ~50-70, 25 % ~1150, 100 % ~5300
     filters:
       - delayed_on: 30s

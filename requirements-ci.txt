@@ -1,0 +1,2 @@
+# CI only: ESPHome version used to validate and build the firmware
+esphome==2026.11.1
