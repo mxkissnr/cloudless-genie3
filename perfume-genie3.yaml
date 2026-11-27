@@ -45,7 +45,8 @@ api:
   encryption:   # key is provisioned by Home Assistant at first connection
 
 # A device without a key accepts one only during the first 15 min after boot
-# (the key also authorizes OTA). Once it has a key, it does not accept another one.
+# (the key also authorizes OTA). Once it has a key, only a client that knows the
+# current key (Home Assistant) can change it.
 provisioning:
   timeout: 15min
 
