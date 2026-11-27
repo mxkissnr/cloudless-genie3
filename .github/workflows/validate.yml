@@ -32,7 +32,6 @@ jobs:
       - name: Create CI secrets
         run: |
           {
-            echo "genie_api_key: \"$(openssl rand -base64 32)\""
             echo "genie_ota_password: \"$(openssl rand -hex 16)\""
           } > secrets.yaml
 

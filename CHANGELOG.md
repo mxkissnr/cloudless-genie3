@@ -13,5 +13,5 @@ First version of the firmware.
 - Status LED and Bluetooth proxy can be switched off; Bluetooth turns on by itself without Wi-Fi so setup via phone keeps working.
 
 **Security**
-- The API uses a static encryption key from `secrets.yaml`; the device never accepts a key from the network.
+- Home Assistant creates the API encryption key when you add the device; a device without a key accepts one only during the first 15 minutes after boot.
 - No firmware updates from the internet: updates only come from your own ESPHome build.
