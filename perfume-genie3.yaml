@@ -1,0 +1,802 @@
+# Rituals Perfume Genie 3 (SC-Rituals-v2.5, ESP32-C6) – eigene Config
+# Basis: pvizeli/esphome-genie (genie-3.yml + common.yml), lokal statt github://-Package.
+# Pinout: PINOUT.md (aus Werks-Dump rekonstruiert).
+#
+# Unterschiede zu pvizeli:
+# - kein update: http_request / ota: http_request (Firmware nur noch aus dieser Datei)
+# - GPIO1 ist I2C SCL, nicht "fan_speed_unknown"-PWM
+# - neu: Füllstand-Rohwert (I2C 0x33), Kartuschen-UID (PN512/RC522 SPI),
+#        Lüfter-Drehzahl (Tacho GPIO20), CONNECT-Taster (GPIO21)
+# - wie Original-FW: Duftname vom Tag, Spannweite je Duft, Intervall-Takt, Boost,
+#   Füllstand zurück auf den Tag (Seite 6)
+# - zusätzlich: Laufzeit je Kartusche, Status-LED abschaltbar, Bluetooth abschaltbar
+# Entity-Namen von pvizeli beibehalten, damit die HA-Entities erhalten bleiben.
+
+substitutions:
+  name: perfume-genie3
+  friendly_name: Perfume Genie 3 ESP32-C6
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: false
+  on_boot:
+    - priority: 600
+      then:
+        - light.turn_on:
+            id: status_led
+            transition_length: 0s
+            red: 100%
+            green: 100%
+            blue: 100%
+
+esp32:
+  board: esp32-c6-devkitc-1
+  variant: esp32c6
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+improv_serial:
+
+api:
+  encryption:   # Schlüssel setzt Home Assistant (wie bisher)
+
+# Ohne Schlüssel nimmt das Gerät nur 15 min nach dem Boot einen neuen API-Schlüssel an
+# (der Schlüssel autorisiert auch OTA). Danach erst nach Neustart wieder.
+provisioning:
+  timeout: 15min
+
+ota:
+  - platform: esphome
+    id: ota_esphome
+    password: !secret genie_ota_password   # in ESPHome-secrets.yaml anlegen
+
+# WLAN-Zugangsdaten kommen wie bisher aus Improv (im NVS gespeichert)
+wifi:
+  on_connect:
+    - script.execute: { id: led_show, r: 0, g: 0, b: 1 }
+  on_disconnect:
+    - script.execute: { id: led_show, r: 1, g: 0, b: 0 }
+
+improv_ble:
+  authorizer: genie_button
+
+# Bluetooth (Improv-Einrichtung + BLE-Proxy) per Schalter "Bluetooth Proxy" abschaltbar
+esp32_ble:
+  id: ble
+
+bluetooth_proxy:
+  active: true
+
+time:
+  - platform: homeassistant
+    id: homeassistant_time
+
+# ---------------------------------------------------------------- Busse
+i2c:
+  id: i2c_bus
+  sda: GPIO0
+  scl: GPIO1
+  frequency: 100kHz
+  scan: true
+
+spi:                      # GPIO4/5 sind Strapping-Pins, so auch in der Original-FW
+  clk_pin: GPIO6
+  mosi_pin: GPIO5
+  miso_pin: GPIO4
+
+# ---------------------------------------------------------------- Ausgänge
+# ESPHome-LEDC teilt je 2 Kanäle einen Timer (timer = channel / 2): alle Ausgänge auf
+# dieselbe Frequenz, sonst zieht die LED den Lüfter auf 1 kHz (fiept, läuft nicht an).
+output:
+  - platform: ledc
+    id: fan_speed
+    pin: GPIO18
+    frequency: 18kHz        # wie Original-Firmware
+  - platform: ledc
+    id: red_output
+    pin: GPIO23
+    frequency: 18kHz
+    inverted: true
+  - platform: ledc
+    id: green_output
+    pin: GPIO22
+    frequency: 18kHz
+    inverted: true
+  - platform: ledc
+    id: blue_output
+    pin: GPIO3
+    frequency: 18kHz
+    inverted: true
+
+light:
+  - platform: rgb
+    name: status_leds
+    id: status_led
+    red: red_output
+    green: green_output
+    blue: blue_output
+    internal: true
+
+# ---------------------------------------------------------------- Füllstand-Kalibrierung
+# Wie Original-FW: Referenz "voll" wird bei neuer Kartusche gesetzt, sobald die
+# Messwerte stabil sind; Füllstand = 100 % minus Abweichung / Spannweite.
+# Original nimmt die Spannweite pro Duft aus einer Cloud-Tabelle (170-250, Fallback 230).
+globals:
+  - id: fill_full_ref
+    type: float
+    restore_value: true
+    initial_value: 'NAN'
+  - id: pending_calibration
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # Hash der zuletzt gesehenen Kartuschen-UID: Wiedereinsetzen derselben Kartusche
+  # kalibriert nicht neu (sonst stünde eine halbleere Kartusche wieder auf 100 %)
+  - id: last_uid_hash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  # Lüfter-Laufzeit der aktuellen Kartusche in Minuten
+  - id: runtime_min
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: wifi_offline_min
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+  # zuletzt auf den Tag geschriebener Füllstand (Seite 6), -1 = unbekannt
+  - id: last_written_level
+    type: int
+    restore_value: false
+    initial_value: '-1'
+
+script:
+  # nach Kartuschenwechsel 60 s warten (Werte stabilisieren), dann Referenz setzen
+  - id: calibrate_full
+    mode: restart
+    then:
+      - lambda: 'id(pending_calibration) = true;'
+      - delay: 60s
+      - if:
+          condition:
+            lambda: 'return !std::isnan(id(fill_raw).state);'
+          then:
+            - lambda: |-
+                id(fill_full_ref) = id(fill_raw).state;
+                id(pending_calibration) = false;
+                ESP_LOGI("genie", "Neue Referenz voll: %.0f", id(fill_full_ref));
+  # Original: Lüfter zyklisch [an]s an / [aus]s aus (Cloud-Wert "roomc" je Raumgröße),
+  # Stufe 1-3 = 23/46/70 % Duty. Hier: Stufe 1-3 von 4 (25/50/75 %).
+  - id: interval_cycle
+    mode: restart
+    then:
+      - while:
+          condition:
+            switch.is_on: interval_mode
+          then:
+            - fan.turn_on:
+                id: fan_toggle
+                speed: !lambda 'return (int) id(intensity).state;'
+            - delay: !lambda 'return (uint32_t) id(on_time).state * 1000;'
+            - fan.turn_off: fan_toggle
+            - delay: !lambda 'return (uint32_t) id(off_time).state * 1000;'
+  # NFC-Zugriff per Raw-SPI (PN512): Tag wecken (WUPA), per UID selektieren, dann
+  # write_level < 0: Seiten 4-11 lesen (Duftname, Spannweite); sonst Füllstand schreiben.
+  - id: tag_access
+    mode: single
+    parameters:
+      uid: string
+      write_level: int
+    then:
+      - lambda: |-
+            auto wr = [](uint8_t reg, uint8_t v) {
+              id(pn512_raw).enable();
+              id(pn512_raw).write_byte(reg << 1);
+              id(pn512_raw).write_byte(v);
+              id(pn512_raw).disable();
+            };
+            auto rd = [](uint8_t reg) -> uint8_t {
+              id(pn512_raw).enable();
+              id(pn512_raw).write_byte(0x80 | (reg << 1));
+              uint8_t v = id(pn512_raw).read_byte();
+              id(pn512_raw).disable();
+              return v;
+            };
+            auto crc = [](uint8_t *d, size_t n) {  // CRC_A (ISO 14443-3), hängt 2 Byte an
+              uint16_t c = 0x6363;
+              for (size_t i = 0; i < n; i++) {
+                uint8_t b = d[i] ^ (uint8_t) (c & 0xFF);
+                b ^= (uint8_t) (b << 4);
+                c = (c >> 8) ^ ((uint16_t) b << 8) ^ ((uint16_t) b << 3) ^ (b >> 4);
+              }
+              d[n] = c & 0xFF;
+              d[n + 1] = c >> 8;
+            };
+            auto txrx = [&](const uint8_t *tx, uint8_t n, uint8_t bits, uint8_t *rx, uint8_t max) -> int {
+              wr(0x01, 0x00);  // CommandReg: Idle
+              wr(0x04, 0x7F);  // ComIrqReg: alle löschen
+              wr(0x0A, 0x80);  // FIFOLevelReg: leeren
+              for (uint8_t i = 0; i < n; i++) wr(0x09, tx[i]);
+              wr(0x0D, bits);         // BitFramingReg: TxLastBits
+              wr(0x01, 0x0C);         // Transceive
+              wr(0x0D, 0x80 | bits);  // StartSend
+              uint32_t t0 = millis();
+              uint8_t irq = 0;
+              while (millis() - t0 < 40) {
+                irq = rd(0x04);
+                if (irq & 0x21) break;  // RxIRq oder TimerIRq
+              }
+              wr(0x0D, 0x00);
+              if (!(irq & 0x20) || (rd(0x06) & 0x13)) return -1;
+              uint8_t len = rd(0x0A);
+              if (len > max) len = max;
+              for (uint8_t i = 0; i < len; i++) rx[i] = rd(0x09);
+              return len;
+            };
+            auto sel = [&](uint8_t cmd, const uint8_t *u) -> bool {
+              uint8_t f[9] = {cmd, 0x70, u[0], u[1], u[2], u[3], (uint8_t) (u[0] ^ u[1] ^ u[2] ^ u[3])};
+              crc(f, 7);
+              uint8_t sak[3];
+              return txrx(f, 9, 0, sak, 3) == 3;
+            };
+
+            uint8_t ub[10];
+            uint8_t ul = 0;
+            for (size_t i = 0; i + 1 < uid.size() && ul < 10; i += 3)
+              ub[ul++] = (uint8_t) strtol(uid.substr(i, 2).c_str(), nullptr, 16);
+
+            wr(0x14, rd(0x14) | 0x03);  // Antenne an
+            delay(5);
+            uint8_t buf[20];
+            uint8_t wupa = 0x52;
+            bool ok = txrx(&wupa, 1, 0x07, buf, 2) == 2;
+            if (ok && ul == 7) {
+              uint8_t cl1[4] = {0x88, ub[0], ub[1], ub[2]};
+              ok = sel(0x93, cl1) && sel(0x95, ub + 3);
+            } else if (ok && ul == 4) {
+              ok = sel(0x93, ub);
+            } else {
+              ok = false;
+            }
+            if (ok && write_level >= 0) {
+              // NTAG WRITE (0xA2) Seite 6 = Füllstand, Format wie Original: 00 00 00 <Prozent>
+              uint8_t w[8] = {0xA2, 6, 0, 0, 0, (uint8_t) write_level};
+              crc(w, 6);
+              uint8_t ack[1];
+              ok = txrx(w, 8, 0, ack, 1) >= 1 && (ack[0] & 0x0F) == 0x0A;
+              wr(0x14, rd(0x14) & ~0x03);
+              if (ok) id(last_written_level) = write_level;
+              ESP_LOGI("genie", "Füllstand %d %% auf Tag geschrieben: %s", write_level, ok ? "ok" : "Fehler");
+              return;
+            }
+            uint8_t data[32] = {0};
+            for (uint8_t blk = 0; ok && blk < 2; blk++) {
+              uint8_t r[4] = {0x30, (uint8_t) (4 + blk * 4)};
+              crc(r, 2);
+              ok = txrx(r, 4, 0, buf, 18) == 18;
+              if (ok) memcpy(data + blk * 16, buf, 16);
+            }
+            wr(0x14, rd(0x14) & ~0x03);  // Antenne aus (wie rc522)
+
+            if (!ok) {
+              ESP_LOGW("genie", "Tag-Speicher nicht lesbar");
+              id(scent_name).publish_state("unknown");
+              return;
+            }
+            id(last_written_level) = data[11];  // Seite 6, Byte 3: gespeicherter Füllstand
+            char hex[3 * 32 + 1];
+            for (int i = 0; i < 32; i++) snprintf(hex + 3 * i, 4, "%02X ", data[i]);
+            id(cartridge_data).publish_state(std::string(hex, 3 * 32 - 1));
+
+            // Name: druckbare ASCII-Zeichen ab Seite 4
+            std::string name;
+            for (int i = 0; i < 32 && data[i] >= 0x20 && data[i] < 0x7F; i++) name += (char) data[i];
+            // Kürzel -> voller Name (nur sicher zugeordnete; Rest bleibt als Kürzel)
+            static const char *const names[][2] = {
+              {"Dao", "The Ritual of Dao"},     {"Sak", "The Ritual of Sakura"},
+              {"Ayu", "The Ritual of Ayurveda"}, {"Ham", "The Ritual of Hammam"},
+              {"kar", "The Ritual of Karma"},    {"Jin", "The Ritual of Jing"},
+              {"meh", "The Ritual of Mehr"},     {"Lau", "The Ritual of Laughing Buddha"},
+              {"Swe", "Sweet Jasmine"},          {"Sav", "Savage Garden"},
+              {"Imp", "Imperial Rose"},          {"Bla", "Black Oudh"},
+              {"Pre", "Precious Amber"},         {"Ori", "Oriental Vetiver"}};
+            for (auto &n : names) {
+              if (name == n[0]) name = n[1];
+            }
+            id(scent_name).publish_state(name.empty() ? std::string("unknown") : name);
+
+            // Duft-Code wie Original (Seite 4 um ein Nibble verschoben) -> Spannweite
+            uint32_t code = ((uint32_t) data[0] << 20) | ((uint32_t) data[1] << 12) |
+                            ((uint32_t) data[2] << 4) | (data[3] >> 4);
+            static const uint32_t spans[][2] = {
+              {0x044616f0, 250}, {0x04c61750, 220}, {0x053616b0, 195}, {0x04179750, 205},
+              {0x05370720, 230}, {0x048616d0, 195}, {0x06b61720, 205}, {0x0476f6a0, 230},
+              {0x04f72690, 230}, {0x0426c610, 185}, {0x05072650, 220}, {0x05377650, 195},
+              {0x0496d700, 205}, {0x05361760, 200}, {0x04a696e0, 225}, {0x06d65680, 195},
+              {0x056616e0, 210}, {0x0426c6f0, 245}, {0x04772650, 230}, {0x04772750, 210},
+              {0x04773750, 170}, {0x04774750, 170}};
+            for (auto &e : spans) {
+              if (e[0] == code) {
+                id(fill_span).make_call().set_value(e[1]).perform();
+                ESP_LOGI("genie", "Duft-Code 0x%08lX -> Spannweite %lu", (unsigned long) code, (unsigned long) e[1]);
+              }
+            }
+  - id: boost
+    mode: restart
+    then:
+      - script.stop: interval_cycle
+      - fan.turn_on:
+          id: fan_toggle
+          speed: 4
+      - delay: !lambda 'return (uint32_t) id(boost_duration).state * 60000;'
+      - fan.turn_off: fan_toggle
+      - if:
+          condition:
+            switch.is_on: interval_mode
+          then:
+            - script.execute: interval_cycle
+  - id: led_show
+    mode: restart
+    parameters:
+      r: float
+      g: float
+      b: float
+    then:
+      - if:
+          condition:
+            switch.is_on: led_enable
+          then:
+            - light.turn_on:
+                id: status_led
+                brightness: 100%
+                red: !lambda 'return r;'
+                green: !lambda 'return g;'
+                blue: !lambda 'return b;'
+          else:
+            - light.turn_off: status_led
+  - id: auto_off_fan
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: 'return id(fan_auto_off_delay).state > 0;'
+          then:
+            - delay: !lambda "return (int(id(fan_auto_off_delay).state) * 60) * 1000;"
+            - fan.turn_off: fan_toggle
+
+button:
+  - platform: restart
+    name: "Restart"
+    entity_category: diagnostic
+  - platform: template
+    name: "Cartridge Replaced"
+    icon: mdi:spray-bottle
+    entity_category: config
+    on_press:
+      - lambda: 'id(runtime_min) = 0;'
+      - script.execute: calibrate_full
+  - platform: template
+    name: "Boost"
+    icon: mdi:rocket-launch-outline
+    on_press:
+      - script.execute: boost
+
+# ---------------------------------------------------------------- Lüfter
+number:
+  - platform: template
+    name: "Fill Span"
+    id: fill_span
+    icon: mdi:arrow-expand-vertical
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    min_value: 50
+    max_value: 500
+    initial_value: 230
+    step: 5
+  - platform: template
+    name: "Intensity"
+    id: intensity
+    icon: mdi:weather-windy
+    optimistic: true
+    restore_value: true
+    min_value: 1
+    max_value: 3
+    initial_value: 2
+    step: 1
+  - platform: template
+    name: "Interval On Time"
+    id: on_time
+    icon: mdi:timer-play-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    min_value: 10
+    max_value: 600
+    initial_value: 30
+    step: 10
+    unit_of_measurement: s
+  - platform: template
+    name: "Interval Off Time"
+    id: off_time
+    icon: mdi:timer-pause-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    min_value: 10
+    max_value: 3600
+    initial_value: 120
+    step: 10
+    unit_of_measurement: s
+  - platform: template
+    name: "Boost Duration"
+    id: boost_duration
+    icon: mdi:timer-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    min_value: 1
+    max_value: 60
+    initial_value: 10
+    step: 1
+    unit_of_measurement: min
+  - platform: template
+    name: "Fan Auto-Off Delay"
+    id: fan_auto_off_delay
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    min_value: 0
+    max_value: 180
+    initial_value: 30
+    step: 10
+    unit_of_measurement: min
+
+select:
+  - platform: template
+    name: "Room Size"
+    id: room_size
+    icon: mdi:floor-plan
+    optimistic: true
+    restore_value: true
+    options: ["15 m²", "30 m²", "60 m²", "100 m²"]
+    initial_option: "30 m²"
+    # setzt An-/Aus-Zeit des Intervalls; eigene Werte (Original bekam sie aus der Cloud)
+    set_action:
+      - lambda: |-
+          static const int t[4][2] = {{20, 160}, {30, 120}, {45, 90}, {60, 60}};
+          int i = x == "15 m²" ? 0 : x == "30 m²" ? 1 : x == "60 m²" ? 2 : 3;
+          id(on_time).make_call().set_value(t[i][0]).perform();
+          id(off_time).make_call().set_value(t[i][1]).perform();
+
+switch:
+  - platform: template
+    id: led_enable
+    name: "Status LED"
+    icon: mdi:led-on
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    turn_on_action:
+      - if:
+          condition:
+            fan.is_on: fan_toggle
+          then:
+            - script.execute: { id: led_show, r: 0, g: 1, b: 0 }
+          else:
+            - script.execute: { id: led_show, r: 0, g: 0, b: 1 }
+    turn_off_action:
+      - light.turn_off: status_led
+
+  - platform: template
+    id: ble_enable
+    # schaltet den ganzen Bluetooth-Stack (BLE-Proxy + Improv-BLE); ohne WLAN geht er
+    # nach 2 min trotzdem an, damit die Einrichtung per Handy möglich bleibt
+    name: "Bluetooth Proxy"
+    icon: mdi:bluetooth
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    turn_on_action:
+      - ble.enable:
+    turn_off_action:
+      - ble.disable:
+
+  - platform: template
+    id: interval_mode
+    name: "Interval Mode"
+    icon: mdi:timer-sync-outline
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - script.execute: interval_cycle
+    turn_off_action:
+      - script.stop: interval_cycle
+      - script.stop: boost
+      - fan.turn_off: fan_toggle
+
+fan:
+  - platform: speed
+    id: fan_toggle
+    output: fan_speed
+    name: "Perfume Genie Fan"
+    speed_count: 4
+    on_turn_off:
+      - script.execute: { id: led_show, r: 0, g: 0, b: 1 }
+    on_turn_on:
+      - script.execute: { id: led_show, r: 0, g: 1, b: 0 }
+      - script.execute: auto_off_fan
+
+# ---------------------------------------------------------------- Sensoren
+sensor:
+  # Lüfter-Tacho, 2 Impulse pro Umdrehung (Standard bei 4-Pin-Lüftern)
+  - platform: pulse_counter
+    id: fan_rpm
+    name: "Fan Speed"
+    pin:
+      number: GPIO20
+      mode:
+        input: true
+        pullup: true
+    unit_of_measurement: rpm
+    icon: mdi:fan
+    update_interval: 10s
+    filters:
+      - multiply: 0.5
+
+  # Kapazitiver Füllstand: Register 0x00, 4 Byte Big-Endian, Original rechnet 7000 - raw.
+  # Erst Rohwert beobachten (leere/volle Kartusche), dann Prozent-Umrechnung ergänzen.
+  - platform: template
+    id: fill_raw
+    name: "Fill Level Raw"
+    icon: mdi:cup-water
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      const uint8_t reg = 0x00;
+      uint8_t buf[4];
+      if (id(i2c_bus)->write_readv(0x33, &reg, 1, buf, 4) != i2c::ERROR_OK) {
+        return NAN;
+      }
+      int32_t raw = (int32_t) (((uint32_t) buf[0] << 24) | ((uint32_t) buf[1] << 16) |
+                               ((uint32_t) buf[2] << 8) | buf[3]);
+      return 7000 - raw;
+    filters:
+      - median:
+          window_size: 5
+          send_every: 1
+    on_value:
+      then:
+        - component.update: fill_level
+
+  - platform: template
+    id: fill_level
+    name: "Fill Level"
+    icon: mdi:cup-water
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(fill_full_ref)) || std::isnan(id(fill_raw).state)) return NAN;
+      float pct = 100.0f - fabsf(id(fill_full_ref) - id(fill_raw).state) * 100.0f / id(fill_span).state;
+      return std::max(0.0f, std::min(100.0f, pct));
+    filters:
+      - exponential_moving_average:
+          alpha: 0.3        # Original glättet mit 0.7/0.3
+          send_every: 12    # ca. jede Minute
+
+  - platform: template
+    id: cartridge_runtime
+    name: "Cartridge Runtime"
+    icon: mdi:timer-sand
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: 5min
+    lambda: 'return id(runtime_min) / 60.0f;'
+
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    entity_category: diagnostic
+    update_interval: 60s
+
+# ---------------------------------------------------------------- RFID (Kartusche)
+# PN512 statt MFRC522: braucht ControlReg (0x0C) Bit4 = Initiator, sonst kein Lesen.
+# ESPHome-rc522 setzt das nicht (beim MFRC522 reserviert) -> per Raw-SPI wie Original-FW.
+spi_device:
+  id: pn512_raw
+  cs_pin:
+    number: GPIO11
+    allow_other_uses: true
+  data_rate: 1MHz
+  spi_mode: MODE0
+
+rc522_spi:
+  cs_pin:
+    number: GPIO11
+    allow_other_uses: true
+  reset_pin: GPIO10
+  update_interval: 5s
+  on_tag:
+    then:
+      # Original-FW liest Seiten 4 (Duft-Code), 6 und 8. ESPHome-rc522 schaltet vor
+      # diesem Trigger die Antenne ab -> tag_access weckt den Tag neu.
+      - script.execute:
+          id: tag_access
+          uid: !lambda 'return x;'
+          write_level: -1
+      - if:
+          condition:
+            # andere Kartusche als zuletzt (auch über Herausnehmen/Neustart hinweg)
+            lambda: |-
+              uint32_t h = 2166136261u;
+              for (char c : x) h = (h ^ (uint8_t) c) * 16777619u;
+              if (h == id(last_uid_hash)) return false;
+              id(last_uid_hash) = h;
+              return true;
+          then:
+            - lambda: 'id(runtime_min) = 0;'
+            - script.execute: calibrate_full
+      - text_sensor.template.publish:
+          id: cartridge_uid
+          state: !lambda 'return x;'
+  on_tag_removed:
+    then:
+      - text_sensor.template.publish:
+          id: cartridge_uid
+          state: "none"
+
+interval:
+  # Improv-BLE braucht Bluetooth: ohne WLAN (> 2 min) Bluetooth automatisch an, damit
+  # die Einrichtung per Handy immer geht, auch wenn "Bluetooth Proxy" aus ist.
+  # Mit WLAN zurück gilt wieder der Schalter.
+  - interval: 1min
+    then:
+      - if:
+          condition:
+            wifi.connected:
+          then:
+            - lambda: 'id(wifi_offline_min) = 0;'
+            - if:
+                condition:
+                  and:
+                    - switch.is_off: ble_enable
+                    - ble.enabled:
+                then:
+                  - ble.disable:
+          else:
+            - lambda: 'id(wifi_offline_min) += 1;'
+            - if:
+                condition:
+                  and:
+                    - lambda: 'return id(wifi_offline_min) >= 2;'
+                    - not:
+                        ble.enabled:
+                then:
+                  - ble.enable:
+
+  - interval: 1min
+    then:
+      - if:
+          condition:
+            fan.is_on: fan_toggle
+          then:
+            - lambda: 'id(runtime_min) += 1;'
+
+  # stündlich Füllstand auf den Tag schreiben (wie Original), nur bei Änderung
+  - interval: 60min
+    startup_delay: 10min
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(cartridge_uid).state.size() > 4 && !std::isnan(id(fill_level).state) &&
+                     (int) roundf(id(fill_level).state) != id(last_written_level);
+          then:
+            - script.execute:
+                id: tag_access
+                uid: !lambda 'return id(cartridge_uid).state;'
+                write_level: !lambda 'return (int) roundf(id(fill_level).state);'
+
+  # alle 30 s: Initiator-Bit setzen (idempotent) und Chip-Status melden
+  - interval: 30s
+    startup_delay: 5s
+    then:
+      - lambda: |-
+          auto rd = [](uint8_t reg) -> uint8_t {
+            id(pn512_raw).enable();
+            id(pn512_raw).write_byte(0x80 | (reg << 1));
+            uint8_t v = id(pn512_raw).read_byte();
+            id(pn512_raw).disable();
+            return v;
+          };
+          id(pn512_raw).enable();
+          id(pn512_raw).write_byte(0x0C << 1);   // ControlReg
+          id(pn512_raw).write_byte(0x10);        // Initiator
+          id(pn512_raw).disable();
+          char buf[48];
+          snprintf(buf, sizeof(buf), "ver=0x%02X ctrl=0x%02X txctl=0x%02X",
+                   rd(0x37), rd(0x0C), rd(0x14));
+          if (id(rfid_chip).state != buf) id(rfid_chip).publish_state(buf);
+
+text_sensor:
+  - platform: template
+    id: scent_name
+    name: "Scent"
+    icon: mdi:flower
+
+  - platform: template
+    id: cartridge_data
+    name: "Cartridge Data"
+    icon: mdi:nfc
+    entity_category: diagnostic
+
+  - platform: template
+    id: rfid_chip
+    name: "RFID Chip"
+    icon: mdi:chip
+    entity_category: diagnostic
+
+  - platform: template
+    id: cartridge_uid
+    name: "Cartridge"
+    icon: mdi:spray-bottle
+
+# ---------------------------------------------------------------- Taster / Status
+binary_sensor:
+  - platform: status
+    name: "Wifi Status"
+    icon: "mdi:wifi"
+
+  # Taster hinten (BOOST): im Intervall-Modus Boost wie Original, sonst Lüfter an/aus
+  - platform: gpio
+    id: genie_button
+    name: Genie button
+    icon: "mdi:gesture-tap-button"
+    internal: true
+    pin:
+      number: GPIO17
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    on_click:
+      then:
+        - if:
+            condition:
+              switch.is_on: interval_mode
+            then:
+              - script.execute: boost
+            else:
+              - fan.toggle: fan_toggle
+
+  # Taster CONNECT (SW1), in HA nutzbar (z. B. für Automationen)
+  - platform: gpio
+    id: connect_button
+    name: "Connect Button"
+    icon: "mdi:gesture-tap-button"
+    pin:
+      number: GPIO21
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    filters:
+      - delayed_on: 20ms
+
+  # Lüfter läuft laut Ansteuerung, dreht aber nicht
+  - platform: template
+    name: "Fan Stalled"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: |-
+      return id(fan_toggle).state && !std::isnan(id(fan_rpm).state) && id(fan_rpm).state < 300;   // gemessen: steht ~50-70, 25 % ~1150, 100 % ~5300
+    filters:
+      - delayed_on: 30s
