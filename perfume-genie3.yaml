@@ -29,6 +29,15 @@ esphome:
             red: 100%
             green: 100%
             blue: 100%
+    # A restored Interval Mode starts the cycle during setup, before the fan restores
+    # its own state (off) and cancels the first on phase; restart it once all is set up.
+    - priority: -100
+      then:
+        - if:
+            condition:
+              switch.is_on: interval_mode
+            then:
+              - script.execute: interval_cycle
 
 esp32:
   board: esp32-c6-devkitc-1
@@ -514,9 +523,11 @@ switch:
     icon: mdi:timer-sync-outline
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    turn_on_action:
+    # on_turn_on, not turn_on_action: the latter runs before the state is published,
+    # so interval_cycle would see the switch still off and end at once
+    on_turn_on:
       - script.execute: interval_cycle
-    turn_off_action:
+    on_turn_off:
       - script.stop: interval_cycle
       - script.stop: boost
       - fan.turn_off: fan_toggle
