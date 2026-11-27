@@ -10,7 +10,6 @@
 # - like the original firmware: scent name from the NFC tag, fill span per scent,
 #   interval cycle, boost, fill level written back to the tag (page 6)
 # - extra: runtime per cartridge, status LED and Bluetooth can be switched off
-# - static API encryption key from secrets.yaml
 # Entity names follow pvizeli so existing Home Assistant entities are kept.
 
 substitutions:
@@ -43,10 +42,12 @@ logger:
 improv_serial:
 
 api:
-  encryption:
-    # static key: the device never accepts a key from the network
-    # (create one with: openssl rand -base64 32)
-    key: !secret genie_api_key
+  encryption:   # key is provisioned by Home Assistant at first connection
+
+# A device without a key accepts one only during the first 15 min after boot
+# (the key also authorizes OTA). Once it has a key, it does not accept another one.
+provisioning:
+  timeout: 15min
 
 ota:
   - platform: esphome

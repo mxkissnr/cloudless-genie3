@@ -56,10 +56,9 @@ Keep this file safe and private: it contains the vendor firmware and your Wi-Fi 
 
 ### 3. Prepare your secrets
 
-Copy `secrets.example.yaml` to your ESPHome `secrets.yaml` and fill in your own values:
+Copy `secrets.example.yaml` to your ESPHome `secrets.yaml` and set your own OTA password:
 
 ```bash
-openssl rand -base64 32   # genie_api_key
 openssl rand -hex 16      # genie_ota_password
 ```
 
@@ -78,7 +77,7 @@ If the device has no Wi-Fi for 2 minutes, Bluetooth turns on by itself, so Impro
 
 ### 6. Add it to Home Assistant
 
-Home Assistant discovers the device. Enter the `genie_api_key` from your secrets when asked.
+Home Assistant discovers the device. When you add it, Home Assistant creates the API encryption key and stores it on the device. Add the device within 15 minutes after it boots; after that it only accepts a key again after a restart.
 
 ## Updating
 
