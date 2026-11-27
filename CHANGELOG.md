@@ -12,6 +12,9 @@ First version of the firmware.
 - Fan speed, stalled-fan alarm and runtime per cartridge.
 - Status LED and Bluetooth proxy can be switched off; Bluetooth turns on by itself without Wi-Fi so setup via phone keeps working.
 
+**Fixed**
+- Interval mode now starts the fan when it is switched on or restored after a reboot.
+
 **Security**
 - Home Assistant creates the API encryption key when you add the device; a device without a key accepts one only during the first 15 minutes after boot.
 - No firmware updates from the internet: updates only come from your own ESPHome build.

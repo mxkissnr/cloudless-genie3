@@ -514,9 +514,11 @@ switch:
     icon: mdi:timer-sync-outline
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    turn_on_action:
+    # on_turn_on, not turn_on_action: the latter runs before the state is published,
+    # so interval_cycle would see the switch still off and end at once
+    on_turn_on:
       - script.execute: interval_cycle
-    turn_off_action:
+    on_turn_off:
       - script.stop: interval_cycle
       - script.stop: boost
       - fan.turn_off: fan_toggle
