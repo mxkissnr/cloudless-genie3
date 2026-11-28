@@ -1,0 +1,42 @@
+name: Validate
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  esphome:
+    name: ESPHome config and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install ESPHome
+        run: pip install -r requirements-ci.txt
+
+      # Throwaway secrets: CI only checks that the firmware builds.
+      - name: Create CI secrets
+        run: |
+          {
+            echo "genie_ota_password: \"$(openssl rand -hex 16)\""
+          } > secrets.yaml
+
+      - name: Validate config
+        run: esphome config perfume-genie3.yaml > /dev/null
+
+      - name: Build firmware
+        run: esphome compile perfume-genie3.yaml

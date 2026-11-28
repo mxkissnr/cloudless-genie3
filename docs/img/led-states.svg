@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 120" role="img" aria-labelledby="t">
+  <title id="t">Status LED colours</title>
+  <style>text{font:14px sans-serif;fill:#1f2328}</style>
+  <circle cx="60" cy="45" r="22" fill="#ffffff" stroke="#57606a" stroke-width="2"/><text x="28" y="95">Booting</text>
+  <circle cx="190" cy="45" r="22" fill="#0969da"/><text x="168" y="95">Idle</text>
+  <circle cx="320" cy="45" r="22" fill="#1a7f37"/><text x="283" y="95">Fan running</text>
+  <circle cx="450" cy="45" r="22" fill="#cf222e"/><text x="415" y="95">No Wi-Fi</text>
+</svg>
