@@ -7,7 +7,7 @@
 First public version of the firmware.
 
 **New**
-- Local ESPHome firmware for the Rituals Perfume Genie 3 (ESP32-C6), no cloud.
+- Local ESPHome firmware for the Perfume Genie 3 (ESP32-C6), no cloud.
 - Fan with 4 speeds, interval mode with room size presets, boost and auto-off.
 - Fill level in percent, calibrated per scent like the original firmware.
 - Scent name read from the cartridge; the fill level is written back to the cartridge.
