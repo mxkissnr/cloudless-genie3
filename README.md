@@ -22,6 +22,10 @@ Local ESPHome firmware for the Rituals Perfume Genie 3 (board SC-Rituals-v2.5, E
 
 The fill level is written back to the cartridge every hour like the original firmware does, and re-inserting the same cartridge keeps its level.
 
+![Example Home Assistant dashboard with the Genie entities](docs/img/ha-dashboard.png)
+
+*Example dashboard built from demo helpers that mirror the entity names; values are made up.*
+
 ## What you need
 
 - A USB-to-UART adapter with 3.3 V logic
@@ -45,6 +49,8 @@ Open the base and locate the ESP32-C6-WROOM-1 module (see [PINOUT.md](PINOUT.md)
 | – | GPIO9 → GND | boot mode, hold during power-up |
 
 Hold GPIO9 to GND while you power the device up, then release it. The module is now in download mode.
+
+![Wiring for flashing](docs/img/wiring.svg)
 
 ### 2. Back up the original firmware
 
@@ -82,6 +88,12 @@ Home Assistant discovers the device. When you add it, Home Assistant creates the
 ## Updating
 
 Change or pull the config, then install it from ESPHome over Wi-Fi. The firmware never downloads updates from the internet by itself.
+
+## Documentation
+
+- [Entities](docs/entities.md)
+- [Fill level calibration](docs/calibration.md)
+- [Troubleshooting](docs/troubleshooting.md)
 
 ## Hardware notes
 

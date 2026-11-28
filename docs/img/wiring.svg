@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 370" font-family="sans-serif" font-size="14" fill="#1f2328" role="img" aria-labelledby="t d">
+<title id="t">UART wiring for flashing the Rituals Perfume Genie 3</title>
+<desc id="d">A 3.3 V USB-to-UART adapter connects 3V3, GND, TX and RX to the Genie board; GPIO9 is tied to GND while powering up.</desc>
+<rect x="20" y="20" width="190" height="230" rx="8" fill="#f6f8fa" stroke="#57606a" stroke-width="2"/>
+<rect x="430" y="20" width="190" height="310" rx="8" fill="#f6f8fa" stroke="#57606a" stroke-width="2"/>
+<text x="40" y="48" font-size="16" font-weight="bold">USB-UART adapter</text><text x="40" y="68">(3.3 V logic!)</text>
+<text x="450" y="48" font-size="16" font-weight="bold">Genie 3 board</text><text x="450" y="68">ESP32-C6-WROOM-1</text>
+<text x="40" y="115">3.3 V</text><text x="450" y="115">3V3</text><line x1="110" y1="110" x2="440" y2="110" stroke="#cf222e" stroke-width="3"/>
+<text x="40" y="155">GND</text><text x="450" y="155">GND</text><line x1="110" y1="150" x2="440" y2="150" stroke="#1f2328" stroke-width="3"/>
+<text x="40" y="195">TX</text><text x="450" y="195">RX (U0RXD)</text><line x1="110" y1="190" x2="440" y2="190" stroke="#0969da" stroke-width="3"/>
+<text x="40" y="235">RX</text><text x="450" y="235">TX (U0TXD)</text><line x1="110" y1="230" x2="440" y2="230" stroke="#0969da" stroke-width="3"/>
+<text x="450" y="275">GPIO9</text><text x="450" y="305">GND</text>
+<line x1="520" y1="270" x2="580" y2="270" stroke="#bf8700" stroke-width="3" stroke-dasharray="6 4"/><line x1="580" y1="270" x2="580" y2="300" stroke="#bf8700" stroke-width="3" stroke-dasharray="6 4"/><line x1="500" y1="300" x2="580" y2="300" stroke="#bf8700" stroke-width="3" stroke-dasharray="6 4"/>
+<text x="40" y="355">Bridge GPIO9 to GND only while powering up, then release.</text></svg>
