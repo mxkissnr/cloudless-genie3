@@ -2,9 +2,6 @@
 
 ## [Unreleased]
 
-**Fixed**
-- Documentation: the flashing wiring now matches the six-hole programming header on the board (pins 1-6), with annotated photos.
-
 ## [1.0.0] - 2026-11-28
 
 First public version of the firmware.
@@ -17,6 +14,7 @@ First public version of the firmware.
 - Fan speed, stalled-fan alarm and runtime per cartridge.
 - The status LED cycles through colours while a firmware update is uploaded.
 - Guide pages with an entity reference, calibration notes, troubleshooting and diagrams in `docs/`.
+- Flashing guide for the six-hole programming header on the board (pins 1-6), with annotated photos.
 - Status LED and Bluetooth proxy can be switched off; Bluetooth turns on by itself without Wi-Fi so setup via phone keeps working.
 - The status LED changes colour about once per second while a firmware update runs.
 
