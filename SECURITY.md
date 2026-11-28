@@ -8,7 +8,7 @@ Only the **latest release** receives security fixes. Please update before report
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
-Please open a **[private security advisory](https://github.com/mxkissnr/rituals-genie-esphome/security/advisories/new)** on GitHub and include:
+Please open a **[private security advisory](https://github.com/mxkissnr/cloudless-genie3/security/advisories/new)** on GitHub and include:
 
 - A clear description of the vulnerability
 - Steps to reproduce (proof-of-concept if possible)

@@ -1,4 +1,4 @@
-# Rituals Perfume Genie 3 – hardware notes (board SC-Rituals-v2.5, ESP32-C6-WROOM-1)
+# Perfume Genie 3 – hardware notes (board SC-Rituals-v2.5, ESP32-C6-WROOM-1)
 
 Reverse-engineered from a factory flash dump (4 MB, not part of this repo:
 SHA256 `fc8133a1d4eebd8e7247fc010b57001aff007bc512db74a9b832573cecc1a137`,

@@ -1,10 +1,13 @@
-# CLAUDE.md — Rituals Genie ESPHome
+# CLAUDE.md — cloudless-genie3
 
 Working rules for this repo, following the same standard as the GLP repos.
 
+- **Naming**: repos for local replacements of cloud devices are named `cloudless-<device>`, with no
+  manufacturer or product brand in the name; the device appears only as a compatibility note and a
+  trademark notice in the README.
 - **Language**: code/comments/commits/issues/PRs/docs in English.
 - **Issue first, then code** — no implementation without a GitHub issue number
-  (`gh issue create --repo mxkissnr/rituals-genie-esphome`). Only exception: typos.
+  (`gh issue create --repo mxkissnr/cloudless-genie3`). Only exception: typos.
   Close via `Closes #N` in the commit message.
 - **Branches**: work goes to `dev` (PRs target `dev`); `main` only receives release merges.
   Release PRs dev→main and the main→dev resync use merge commits, not squash.

@@ -1,8 +1,10 @@
-# Rituals Perfume Genie 3 – ESPHome firmware
+# cloudless-genie3 – local ESPHome firmware for the Perfume Genie 3
 
-Local ESPHome firmware for the Rituals Perfume Genie 3 (board SC-Rituals-v2.5, ESP32-C6). No cloud, no account, full control from Home Assistant.
+Local ESPHome firmware for the Perfume Genie 3 diffuser by Rituals (board SC-Rituals-v2.5, ESP32-C6). No cloud, no account, full control from Home Assistant.
 
 > Not affiliated with or endorsed by Rituals Cosmetics. Flashing replaces the original firmware and may void your warranty. Back up the original flash first (step 2 below), it is the only way back.
+>
+> Rituals and Perfume Genie are trademarks of their respective owner. They are used here only to name the compatible device.
 
 ## Features
 

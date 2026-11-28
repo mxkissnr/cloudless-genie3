@@ -1,4 +1,4 @@
-# Rituals Perfume Genie 3 (board SC-Rituals-v2.5, ESP32-C6) - ESPHome firmware
+# Perfume Genie 3 (board SC-Rituals-v2.5, ESP32-C6) - ESPHome firmware
 # Based on pvizeli/esphome-genie (genie-3.yml + common.yml), Apache-2.0.
 # Hardware details: PINOUT.md (reverse-engineered from the original firmware).
 #
