@@ -46,6 +46,8 @@ Open the base and locate the ESP32-C6-WROOM-1 module (see [PINOUT.md](PINOUT.md)
 
 Hold GPIO9 to GND while you power the device up, then release it. The module is now in download mode.
 
+![Wiring for flashing](docs/img/wiring.svg)
+
 ### 2. Back up the original firmware
 
 ```bash
@@ -82,6 +84,12 @@ Home Assistant discovers the device. When you add it, Home Assistant creates the
 ## Updating
 
 Change or pull the config, then install it from ESPHome over Wi-Fi. The firmware never downloads updates from the internet by itself.
+
+## Documentation
+
+- [Entities](docs/entities.md)
+- [Fill level calibration](docs/calibration.md)
+- [Troubleshooting](docs/troubleshooting.md)
 
 ## Hardware notes
 
