@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-First version of the firmware.
+## [1.0.0] - 2026-11-28
+
+First public version of the firmware.
 
 **New**
 - Local ESPHome firmware for the Rituals Perfume Genie 3 (ESP32-C6), no cloud.
@@ -10,6 +12,8 @@ First version of the firmware.
 - Fill level in percent, calibrated per scent like the original firmware.
 - Scent name read from the cartridge; the fill level is written back to the cartridge.
 - Fan speed, stalled-fan alarm and runtime per cartridge.
+- The status LED cycles through colours while a firmware update is uploaded.
+- Guide pages with an entity reference, calibration notes, troubleshooting and diagrams in `docs/`.
 - Status LED and Bluetooth proxy can be switched off; Bluetooth turns on by itself without Wi-Fi so setup via phone keeps working.
 - The status LED changes colour about once per second while a firmware update runs.
 
