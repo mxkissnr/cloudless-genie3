@@ -7,6 +7,10 @@ with ESPHome 2026.11.1.
 
 ## Pinout
 
+![Front of the board: CONNECT button SW1 and the ESP32-C6 module](docs/img/board-front.jpg)
+
+The codes on the module and the board, and the vendor logo, are blurred.
+
 | GPIO | Function | Details from the original firmware |
 |---|---|---|
 | 0 | I2C SDA | port 0, 100 kHz, internal pull-ups on |
@@ -25,7 +29,17 @@ with ESPHome 2026.11.1.
 | 22 | LED green | LEDC, inverted |
 | 23 | LED red | LEDC, inverted |
 
-Flashing: boot mode with GPIO9 pulled to GND during power-up, UART0 on the module pins.
+Flashing: six-hole header `JP2` (pin 1 = square pad), measured on a device:
+
+| Pin | Function |
+|---|---|
+| 1 | DTR, continuity to `TP-DTR1`, 1.0 kΩ to IO9 (GPIO9): bridge to GND for download mode |
+| 2 | module TXD0, connect to the adapter's RX |
+| 3 | module RXD0, connect to the adapter's TX |
+| 4, 5 | not needed (no continuity to `TP-3V3`, `TP-ESP_Reset1`, `TP-RX1`) |
+| 6 | GND |
+
+The adapter's 3.3 V is not connected; the device runs on its own power supply. Other test points on the board: `TP-ESP_Reset1`, `TP-Connect1`, `TP-RX1`, `TP-RPM1` (fan tachometer), `TP-NFC_SS1`, `TP-AUX1/2`, `TP-MRT1/2`, `TP-3V3`, `TP-5VFAN1`, `TP-VBUS1`.
 
 ## Fill level sensor (capacitive, I2C address 0x33)
 
