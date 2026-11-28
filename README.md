@@ -32,7 +32,7 @@ The fill level is written back to the cartridge every hour like the original fir
 
 - A USB-to-UART adapter with 3.3 V logic
 - Jumper wires or test clips
-- A Torx/Phillips screwdriver to open the base
+- A Torx screwdriver to open the base
 - ESPHome (the Home Assistant ESPHome Device Builder app works)
 - [esptool](https://docs.espressif.com/projects/esptool/) for the backup
 
