@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+**Fixed**
+- Documentation: the flashing wiring now matches the six-hole programming header on the board (pins 1-6), with annotated photos.
+
 ## [1.0.0] - 2026-11-28
 
 First public version of the firmware.

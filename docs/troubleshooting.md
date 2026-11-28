@@ -2,7 +2,7 @@
 
 | Problem | Fix |
 |---|---|
-| No serial connection when flashing | Hold GPIO9 on GND while powering up; check TX/RX are crossed and the adapter is set to 3.3 V |
+| No serial connection when flashing | Bridge header pin 1 to GND before powering up; check TX/RX are crossed (adapter RX to pin 2, TX to pin 3) and the adapter is set to 3.3 V |
 | Device does not show up in Home Assistant | Check Wi-Fi (2.4 GHz only). Without Wi-Fi the LED is red and Bluetooth turns on after 2 minutes for Improv |
 | Improv refuses the Wi-Fi credentials | Press the rear button on the device first |
 | Home Assistant cannot adopt the device | Add it within 15 minutes after boot; later, restart the device |

@@ -40,17 +40,22 @@ The fill level is written back to the cartridge every hour like the original fir
 
 ### 1. Open the device and connect the adapter
 
-Open the base and locate the ESP32-C6-WROOM-1 module (see [PINOUT.md](PINOUT.md)). Connect:
+Open the base. The board has a six-hole programming header next to the ESP32-C6 module (label `JP2`; the square pad is pin 1). Solder pins or hold test clips against the holes. Connect:
 
-| Adapter | Genie 3 | Purpose |
+| Adapter | Header | Purpose |
 |---|---|---|
-| 3.3 V | 3V3 | power |
-| GND | GND | ground |
-| TX | RX (U0RXD) | data |
-| RX | TX (U0TXD) | data |
-| – | GPIO9 → GND | boot mode, hold during power-up |
+| GND | pin 6 | ground |
+| RX | pin 2 (TX of the module) | data |
+| TX | pin 3 (RX of the module) | data |
+| – | pin 1 → GND | boot mode: bridge pin 1 to GND (pin 1 reaches the module's boot pin through 1 kΩ) |
 
-Hold GPIO9 to GND while you power the device up, then release it. The module is now in download mode.
+Pins 4 and 5 are not needed. Do not connect the adapter's 3.3 V: the Genie is powered by its own power supply.
+
+Bridge pin 1 to GND, then power the Genie up (or touch the `TP-ESP_Reset1` pad to GND briefly). The module is now in download mode. Remove the bridge after flashing, otherwise the next start enters download mode again.
+
+![Programming header on the back of the board](docs/img/board-back.jpg)
+
+![Programming header and module](docs/img/board-component-side.jpg)
 
 ![Wiring for flashing](docs/img/wiring.svg)
 
