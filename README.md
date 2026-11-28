@@ -22,6 +22,10 @@ Local ESPHome firmware for the Rituals Perfume Genie 3 (board SC-Rituals-v2.5, E
 
 The fill level is written back to the cartridge every hour like the original firmware does, and re-inserting the same cartridge keeps its level.
 
+![Example Home Assistant dashboard with the Genie entities](docs/img/ha-dashboard.png)
+
+*Example dashboard built from demo helpers that mirror the entity names; values are made up.*
+
 ## What you need
 
 - A USB-to-UART adapter with 3.3 V logic

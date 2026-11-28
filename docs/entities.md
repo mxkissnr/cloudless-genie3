@@ -2,6 +2,10 @@
 
 All entities appear under the device in Home Assistant. Names define the entity IDs and stay stable between releases.
 
+![Example dashboard](img/ha-dashboard.png)
+
+*Demo dashboard with made-up values; the real entities come from the device.*
+
 ## Controls
 
 | Entity | Type | Range / values | Notes |
