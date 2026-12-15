@@ -23,8 +23,8 @@
       "groupName": "github-actions",
       "matchUpdateTypes": ["minor", "patch"],
       "minimumReleaseAge": "7 days",
-      "automerge": true,
-      "description": "github/codeql-action's init/analyze sub-actions must stay version-matched. Grouped together, CI-only, safe to automerge on green."
+      "automerge": false,
+      "description": "github/codeql-action's init/analyze sub-actions must stay version-matched. Grouped together. Never automerged: these actions run with the workflow token, so every update is reviewed by hand."
     },
     {
       "matchManagers": ["github-actions"],
