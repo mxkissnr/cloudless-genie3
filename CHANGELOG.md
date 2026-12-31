@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+**New**
+- `Status LED Brightness` (10-100 %); the LED stays green during the pauses of interval mode (#32).
+- Fill level and raw reading are kept in Home Assistant's long-term statistics; the raw reading is sent once a minute instead of every 5 seconds (#31).
+
+**Fixed**
+- `Fan Stalled` now also works in interval mode (#28).
+- A boost longer than `Fan Auto-Off Delay` runs for its full duration (#29).
+- Swapping between used cartridges keeps their fill level, and removing a cartridge early no longer spoils the calibration (#30).
+
 ## [1.0.0] - 2026-11-28
 
 First public version of the firmware.
