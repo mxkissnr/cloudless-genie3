@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-31
+
 **New**
 - `Status LED Brightness` (10-100 %); the LED stays green during the pauses of interval mode (#32).
 - Fill level and raw reading are kept in Home Assistant's long-term statistics; the raw reading is sent once a minute instead of every 5 seconds (#31).
